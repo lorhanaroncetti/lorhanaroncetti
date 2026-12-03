@@ -8,9 +8,12 @@ Regras:
 - O estado padrão de cada elemento é o estado FINAL da animação. Se a animação não rodar
   (ou o leitor pedir menos movimento), a imagem aparece completa.
 - Nada externo: logos ficam embutidos (fontes em scripts/logos/, ver FONTES-LOGOS.md).
-- Larguras de texto medidas na Segoe UI e fixadas com textLength, para o layout
-  ficar igual em qualquer sistema.
+- Fonte Inter (scripts/fontes/, licença OFL) embutida em cada SVG, só com as letras usadas.
+  Larguras de texto medidas na própria Inter e fixadas com textLength.
+- Requer fonttools e brotli:  python -m pip install --user fonttools brotli
 """
+import base64
+import io
 import random
 import re
 import struct
@@ -21,15 +24,18 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 ASSETS = RAIZ / "assets"
 LOGOS = RAIZ / "scripts" / "logos"
+FONTES = RAIZ / "scripts" / "fontes"
 
-# ---------------------------------------------------------------- paleta
+# ---------------------------------------------------------------- paleta (guia de identidade, 03/12/2026)
 CREME = "#FBF6F0"
 MARINHO = "#3E3E62"
-LAVANDA = "#8B7FD1"
+LAVANDA = "#8B7FD1"         # lavanda escura
+LAVANDA_LUZ = "#C8C2F0"     # lavanda (clara): detalhes no fundo escuro
 MANTEIGA = "#EACC84"
-LAVANDA_FUNDA = "#6A5DC4"   # lavanda com contraste para texto pequeno no fundo claro
-LAVANDA_LUZ = "#B3A9EC"     # lavanda com contraste no fundo escuro
-FONTE = "'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif"
+SALVIA = "#BED7B7"          # com moderação: só a área Infra
+ROSA = "#EAB0BF"            # com moderação: só o botão do Instagram
+LAVANDA_FUNDA = "#6A5DC4"   # lavanda com contraste para texto pequeno no fundo claro (acessibilidade)
+FONTE = "Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif"
 W = 880  # largura útil do README no GitHub: as imagens aparecem quase em 1:1
 
 TEMAS = {
@@ -112,22 +118,41 @@ class _Fonte:
         return sum(self.av[min(self.glifo(ch), len(self.av) - 1)] for ch in s) * tam / self.upm
 
 
-_ARQ = {400: "segoeui.ttf", 600: "seguisb.ttf", 700: "segoeuib.ttf", "i": "segoeuii.ttf"}
+_ARQ = {400: "Inter-Regular.ttf", 600: "Inter-SemiBold.ttf", 700: "Inter-Bold.ttf", "i": "Inter-Italic.ttf"}
 _cache = {}
+_uso = {}  # letras usadas por estilo no SVG em construção (vira a fonte embutida)
 
 
 def largura(s, tam, peso=400, italico=False, ls=0.0):
     chave = "i" if italico else peso
-    try:
-        if chave not in _cache:
-            _cache[chave] = _Fonte(f"C:/Windows/Fonts/{_ARQ[chave]}")
-        w = _cache[chave].largura(s, tam)
-    except OSError:
-        w = len(s) * tam * (0.6 if peso >= 600 else 0.55)
-    return w + ls * max(len(s) - 1, 0)
+    if chave not in _cache:
+        _cache[chave] = _Fonte(FONTES / _ARQ[chave])
+    return _cache[chave].largura(s, tam) + ls * max(len(s) - 1, 0)
+
+
+def fontes_embutidas():
+    """@font-face com a Inter cortada só nas letras usadas (woff2 em base64). Zera o registro."""
+    from fontTools import subset
+    regras = []
+    for chave, letras in sorted(_uso.items(), key=lambda kv: str(kv[0])):
+        op = subset.Options()
+        op.flavor, op.layout_features, op.hinting, op.desubroutinize = "woff2", [], False, True
+        op.name_IDs, op.notdef_outline = [], True
+        sub = subset.Subsetter(op)
+        sub.populate(text="".join(sorted(letras)))
+        f = subset.load_font(str(FONTES / _ARQ[chave]), op)
+        sub.subset(f)
+        buf = io.BytesIO()
+        subset.save_font(f, buf, op)
+        peso, estilo = (400, "italic") if chave == "i" else (chave, "normal")
+        regras.append(f"@font-face{{font-family:Inter;font-weight:{peso};font-style:{estilo};"
+                      f"src:url(data:font/woff2;base64,{base64.b64encode(buf.getvalue()).decode()}) format('woff2')}}")
+    _uso.clear()
+    return "".join(regras)
 
 
 def texto(x, y, s, tam, cor, peso=400, ancora="start", ls=0.0, italico=False, fixo=True, extra=""):
+    _uso.setdefault("i" if italico else peso, set()).update(s)
     attrs = [f'x="{x:.1f}"', f'y="{y:.1f}"', f'font-size="{tam}"', f'fill="{cor}"']
     if peso != 400:
         attrs.append(f'font-weight="{peso}"')
@@ -160,7 +185,7 @@ def quebrar(s, tam, limite, peso=400):
 def svg(w, h, titulo, corpo, defs=""):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
             f'role="img" aria-labelledby="t"><title id="t">{escape(titulo)}</title>'
-            f'<style>{CSS}</style><defs>{defs}</defs>'
+            f'<style>{fontes_embutidas()}{CSS}</style><defs>{defs}</defs>'
             f'<g font-family="{FONTE}">{corpo}</g></svg>\n')
 
 
@@ -284,13 +309,13 @@ def banner(tema):
              f'<clipPath id="card"><rect width="{W}" height="{H}" rx="20"/></clipPath>')
 
     # frase com marca-texto atrás das palavras-chave
-    tam, x0, y1, y2 = 22, 48, 230, 262
+    tam, x0, y1, y2 = 19, 48, 230, 262
     frase = []
-    for y, partes in ((y1, [("Transformo dados em ", 0), ("decisões", 1)]),
-                      (y2, [("e ideias em ", 0), ("produtos", 1), (".", 0)])):
+    for y, partes in ((y1, [("Desenvolvo ", 0), ("sites, sistemas e apps", 1), (",", 0)]),
+                      (y2, [("com a base sólida de quem trabalha com ", 0), ("dados", 1), (".", 0)])):
         x = x0
         for s, marcado in partes:
-            w = largura(s, tam)
+            w = largura(s, tam, 600 if marcado else 400)
             if marcado:
                 frase.insert(0, f'<rect class="marca" x="{x - 3:.1f}" y="{y - 8}" width="{w + 6:.1f}" height="11" rx="3" '
                                 f'fill="{t["marca"]}" opacity="{t["marca_op"]}" style="animation-delay:{1.0 + 0.5 * (y == y2):.1f}s"/>')
@@ -300,14 +325,14 @@ def banner(tema):
 
     corpo = f'''<rect width="{W}" height="{H}" rx="20" fill="{t["card"]}" stroke="{t["borda"]}"/>
 <g clip-path="url(#card)"><rect width="{W}" height="{H}" fill="url(#luz)"/>
-{poeira(t, 60, (14, 12, W - 14, H - 12), evitar=[(30, 70, 470, 280)], linhas=ramos)}</g>
+{poeira(t, 60, (14, 12, W - 14, H - 12), evitar=[(30, 70, 495, 280)], linhas=ramos)}</g>
 {ceu}
 <rect x="48" y="84" width="40" height="4" rx="2" fill="{MANTEIGA}"/>
 {texto(48, 122, "FORMADA EM ENGENHARIA DE COMPUTAÇÃO", 12, t["destaque"], peso=600, ls=2.2)}
 {texto(46, 180, "Lorhana Roncetti", 50, t["texto"], peso=700)}
 {"".join(frase)}'''
-    return svg(W, H, "Lorhana Roncetti, engenheira de dados que também desenvolve sites e apps. "
-                     "Transformo dados em decisões e ideias em produtos.", corpo, defs)
+    return svg(W, H, "Lorhana Roncetti, formada em Engenharia de Computação. "
+                     "Desenvolvo sites, sistemas e apps, com a base sólida de quem trabalha com dados.", corpo, defs)
 
 
 # ---------------------------------------------------------------- agora
@@ -320,7 +345,7 @@ ICONES = {
     "selo": '<circle cx="12" cy="9" r="5.6"/><path d="M8.6 13.4 7.2 21l4.8-2.4 4.8 2.4-1.4-7.6"/><path d="m9.7 9 1.6 1.6 3.1-3.2"/>',
 }
 AGORA = [  # (arquivo, ícone, etiqueta, título, descrição)
-    ("lunaris", "lua", "FUNDANDO", "Lunaris Code", "Minha empresa: sites, apps e soluções de dados, 100% remoto."),
+    ("lunaris", "lua", "FUNDANDO", "Lunaris Code", "Minha empresa de software e soluções digitais, 100% remoto."),
     ("meuelan", "agenda", "CONSTRUINDO", "Meu Élan", "Agenda com confirmação automática pelo WhatsApp para quem atende com horário marcado."),
     ("ml", "rede", "ESTUDANDO", "Machine learning", "Aprofundando os fundamentos, da teoria à prática."),
     ("dp700", "selo", "PREPARANDO", "Microsoft DP-700", "Certificação Fabric Data Engineer Associate."),
@@ -362,27 +387,27 @@ def agora(tema, i):
 
 
 # ---------------------------------------------------------------- stack
-AREAS = [
-    ("Dados", "Pipelines, lakehouse e análise.", "dados",
-     [("Microsoft Fabric", "fabric"), ("PySpark", "spark"), ("Python", "python"), ("SQL", "@sql"),
-      ("Fivetran", "fivetran"), ("Databricks", "databricks:#FF3621"), ("Power BI", "powerbi")]),
-    ("Apps e web", "Do backend ao app no celular.", "apps",
+AREAS = [  # foco em web e mobile; dados entra como experiência
+    ("Web e mobile", "Sites, sistemas e apps, do backend à tela do celular.", "apps",
      [("React Native", "react"), ("Expo", "expo:#000020"), ("TypeScript", "typescript"),
       ("Django", "django"), ("PostgreSQL", "postgresql")]),
     ("Infra", "Nuvem, containers e versionamento.", "infra",
      [("Azure", "azure"), ("Docker", "docker"), ("Git", "git")]),
+    ("Experiência em dados", "Pipelines, lakehouse e análise.", "dados",
+     [("Microsoft Fabric", "fabric"), ("PySpark", "spark"), ("Python", "python"), ("SQL", "@sql"),
+      ("Fivetran", "fivetran"), ("Databricks", "databricks:#FF3621"), ("Power BI", "powerbi")]),
 ]
 CORES_AREA = {
     "claro": {
         "dados": dict(card="#F3F0FC", borda="#E0DAF6", acento=LAVANDA, pilula="#FFFFFF", contorno="#E0DAF6"),
         "apps": dict(card="#FCF5E4", borda="#F1E2BD", acento=MANTEIGA, pilula="#FFFFFF", contorno="#F1E2BD"),
-        "infra": dict(card="#E6E6F1", borda="#CBCBDF", acento=MARINHO, pilula="#FFFFFF", contorno="#CBCBDF"),
+        "infra": dict(card="#EEF5EC", borda="#D5E6D0", acento=SALVIA, pilula="#FFFFFF", contorno="#D5E6D0"),
     },
     "escuro": {
         # marinho arroxeado discreto; a cor da área fica só na barrinha lateral
         "dados": dict(card="#2A2A45", borda=LAVANDA, acento=LAVANDA_LUZ, pilula="#36365A", contorno=LAVANDA),
         "apps": dict(card="#2A2A45", borda=LAVANDA, acento=MANTEIGA, pilula="#36365A", contorno=LAVANDA),
-        "infra": dict(card="#2A2A45", borda=LAVANDA, acento="#A9A9D6", pilula="#36365A", contorno=LAVANDA),
+        "infra": dict(card="#2A2A45", borda=LAVANDA, acento=SALVIA, pilula="#36365A", contorno=LAVANDA),
     },
 }
 
@@ -436,15 +461,18 @@ BOTOES = {
 
 def botao(chave, tema):
     rotulo, ic = BOTOES[chave]
-    if chave == "linkedin":
-        fundo, cor = (MARINHO, CREME) if tema == "claro" else (CREME, MARINHO)
-    else:
-        fundo, cor = LAVANDA, "#FFFFFF"
     w, h = 176, 48
-    corpo = (f'<rect width="{w}" height="{h}" rx="24" fill="{fundo}"/>'
-             f'{logo(ic, 22, 15, 18, cor)}'
+    if tema == "claro":
+        fundo, cor = (MARINHO, CREME) if chave == "linkedin" else (ROSA, MARINHO)
+        borda, icone = "", cor
+    else:  # escuro: discreto como os cartões; a cor da marca fica só no ícone
+        fundo, cor = "#2A2A45", CREME
+        borda = f' stroke="{LAVANDA}" stroke-opacity=".32"'
+        icone = LAVANDA_LUZ if chave == "linkedin" else ROSA
+    corpo = (f'<rect x=".5" y=".5" width="{w - 1}" height="{h - 1}" rx="23.5" fill="{fundo}"{borda}/>'
+             f'{logo(ic, 22, 15, 18, icone)}'
              f'{texto(50, 30, rotulo, 15, cor, peso=600)}'
-             f'<path d="M{w - 34} 29l7-7M{w - 32} 22h5v5" fill="none" stroke="{cor}" stroke-width="1.6" '
+             f'<path d="M{w - 34} 29l7-7M{w - 32} 22h5v5" fill="none" stroke="{icone}" stroke-width="1.6" '
              f'stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>')
     return svg(w, h, f"{rotulo} de Lorhana Roncetti", corpo)
 
