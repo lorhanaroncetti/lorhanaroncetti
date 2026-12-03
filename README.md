@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/banner-escuro.svg">
-  <img src="assets/banner-claro.svg" width="100%" alt="Banner de Lorhana Roncetti com a frase: Transformo dados em decisões e ideias em produtos. Acima do nome, Engenheira de Computação. À direita, uma constelação em linha pontilhada liga nove estrelas.">
+  <img src="assets/banner-claro.svg" width="100%" alt="Banner de Lorhana Roncetti com a frase: Transformo dados em decisões e ideias em produtos. Acima do nome, Formada em Engenharia de Computação. À direita, uma constelação em linha pontilhada liga nove estrelas.">
 </picture>
 
 <br>
