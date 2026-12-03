@@ -303,7 +303,7 @@ def banner(tema):
 {poeira(t, 60, (14, 12, W - 14, H - 12), evitar=[(30, 70, 470, 280)], linhas=ramos)}</g>
 {ceu}
 <rect x="48" y="84" width="40" height="4" rx="2" fill="{MANTEIGA}"/>
-{texto(48, 122, "ENGENHEIRA DE COMPUTAÇÃO", 12, t["destaque"], peso=600, ls=2.2)}
+{texto(48, 122, "FORMADA EM ENGENHARIA DE COMPUTAÇÃO", 12, t["destaque"], peso=600, ls=2.2)}
 {texto(46, 180, "Lorhana Roncetti", 50, t["texto"], peso=700)}
 {"".join(frase)}'''
     return svg(W, H, "Lorhana Roncetti, engenheira de dados que também desenvolve sites e apps. "
